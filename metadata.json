@@ -1,0 +1,6 @@
+{
+  "name": "QueueEase",
+  "description": "Smart queue and appointment management system with live tracking, atomic digital tokens, staff controls, and real-time analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

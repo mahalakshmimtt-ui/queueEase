@@ -1,0 +1,266 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile containing role and contact details.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "enum": ["visitor", "staff", "admin"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "email", "role", "createdAt", "updatedAt"]
+    },
+    "RoleGrant": {
+      "title": "RoleGrant",
+      "description": "Trusted authorization marker granting admin or staff permissions.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "name": { "type": "string", "maxLength": 100 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "grantedAt"]
+    },
+    "ServiceCentre": {
+      "title": "ServiceCentre",
+      "description": "Physical service centre configuration and operating hours.",
+      "type": "object",
+      "properties": {
+        "centreId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "centreName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "address": { "type": "string", "minLength": 4, "maxLength": 240 },
+        "city": { "type": "string", "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "operatingHours": { "type": "string", "maxLength": 120 },
+        "slotDurationMin": { "type": "integer" },
+        "slotCapacity": { "type": "integer" },
+        "availableServices": { "type": "array", "description": "Bounded list of service IDs (max 10)." },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["centreId", "centreName", "address", "operatingHours", "slotDurationMin", "slotCapacity", "availableServices", "isActive", "updatedAt"]
+    },
+    "Service": {
+      "title": "Service",
+      "description": "Department or service queue within a service centre.",
+      "type": "object",
+      "properties": {
+        "serviceId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "centreId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 300 },
+        "prefix": { "type": "string", "minLength": 1, "maxLength": 4, "pattern": "^[A-Z]+$" },
+        "avgDurationMin": { "type": "number" },
+        "counters": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "slotStartHour": { "type": "integer" },
+        "slotEndHour": { "type": "integer" },
+        "slotIntervalMin": { "type": "integer" },
+        "imageUrl": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["serviceId", "centreId", "name", "prefix", "avgDurationMin", "counters", "isActive", "slotStartHour", "slotEndHour", "slotIntervalMin", "updatedAt"]
+    },
+    "QueueCounter": {
+      "title": "QueueCounter",
+      "description": "Atomic monotonic sequence counter guaranteeing unique token numbers per service and day.",
+      "type": "object",
+      "properties": {
+        "serviceId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "centreId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "prefix": { "type": "string", "minLength": 1, "maxLength": 4, "pattern": "^[A-Z]+$" },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "lastNumber": { "type": "integer" },
+        "currentServingNumber": { "type": "string", "maxLength": 16 },
+        "currentServingTokenId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["serviceId", "centreId", "prefix", "dateKey", "lastNumber", "updatedAt"]
+    },
+    "QueueBoardItem": {
+      "title": "QueueBoardItem",
+      "description": "PII-free public live queue board item visible on waiting room displays and visitor trackers.",
+      "type": "object",
+      "properties": {
+        "tokenId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tokenNumber": { "type": "string", "minLength": 2, "maxLength": 16, "pattern": "^[A-Z]+[0-9]{3,5}$" },
+        "centreId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceName": { "type": "string", "maxLength": 100 },
+        "prefix": { "type": "string", "maxLength": 4, "pattern": "^[A-Z]+$" },
+        "seqNumber": { "type": "integer" },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "status": { "type": "string", "enum": ["waiting", "serving", "paused", "skipped", "completed", "cancelled"] },
+        "type": { "type": "string", "enum": ["walk-in", "appointment"] },
+        "appointmentTime": { "type": "string", "maxLength": 32 },
+        "counterNumber": { "type": "integer" },
+        "serviceDurationMinutes": { "type": "number" },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "calledAt": { "type": "string", "format": "date-time" },
+        "completedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tokenId", "tokenNumber", "centreId", "serviceId", "serviceName", "prefix", "seqNumber", "dateKey", "status", "type", "isDemo", "createdAt", "updatedAt"]
+    },
+    "Token": {
+      "title": "Token",
+      "description": "Private visitor token record with visitor identity and booking details.",
+      "type": "object",
+      "properties": {
+        "tokenId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tokenNumber": { "type": "string", "minLength": 2, "maxLength": 16, "pattern": "^[A-Z]+[0-9]{3,5}$" },
+        "visitorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "visitorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "centreId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceName": { "type": "string", "maxLength": 100 },
+        "prefix": { "type": "string", "maxLength": 4, "pattern": "^[A-Z]+$" },
+        "seqNumber": { "type": "integer" },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "type": { "type": "string", "enum": ["walk-in", "appointment"] },
+        "appointmentDate": { "type": "string", "maxLength": 16 },
+        "appointmentTime": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["waiting", "serving", "paused", "skipped", "completed", "cancelled"] },
+        "queuePosition": { "type": "integer" },
+        "counterNumber": { "type": "integer" },
+        "serviceDurationMinutes": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "calledAt": { "type": "string", "format": "date-time" },
+        "completedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tokenId", "tokenNumber", "visitorId", "visitorName", "centreId", "serviceId", "serviceName", "prefix", "seqNumber", "dateKey", "type", "status", "queuePosition", "isDemo", "createdAt", "updatedAt"]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "Scheduled visitor appointment tied to a date, time slot, and service.",
+      "type": "object",
+      "properties": {
+        "appointmentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "visitorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "visitorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "centreId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceName": { "type": "string", "maxLength": 100 },
+        "appointmentDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "appointmentTime": { "type": "string", "minLength": 3, "maxLength": 32 },
+        "slotKey": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-:]+$" },
+        "tokenId": { "type": "string", "maxLength": 128 },
+        "tokenNumber": { "type": "string", "maxLength": 16 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["confirmed", "checked-in", "completed", "cancelled", "no-show"] },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appointmentId", "visitorId", "visitorName", "centreId", "serviceId", "serviceName", "appointmentDate", "appointmentTime", "slotKey", "status", "isDemo", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app notification delivered to a specific visitor.",
+      "type": "object",
+      "properties": {
+        "notificationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "type": { "type": "string", "enum": ["token_generated", "appointment_confirmed", "turn_approaching", "token_called", "token_cancelled", "info"] },
+        "tokenNumber": { "type": "string", "maxLength": 16 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notificationId", "userId", "title", "message", "type", "isRead", "createdAt"]
+    },
+    "DailyStat": {
+      "title": "DailyStat",
+      "description": "Daily operational analytics record for trend charts.",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "label": { "type": "string", "maxLength": 24 },
+        "totalVisitors": { "type": "integer" },
+        "totalAppointments": { "type": "integer" },
+        "completedTokens": { "type": "integer" },
+        "cancelledAppointments": { "type": "integer" },
+        "noShows": { "type": "integer" },
+        "avgWaitMin": { "type": "number" },
+        "avgServiceMin": { "type": "number" },
+        "hourlyCounts": { "type": "array", "description": "Bounded 12-hour visitor counts (9am-8pm)." },
+        "isDemo": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dateKey", "label", "totalVisitors", "totalAppointments", "completedTokens", "cancelledAppointments", "noShows", "avgWaitMin", "avgServiceMin", "hourlyCounts", "isDemo", "updatedAt"]
+    },
+    "SystemMeta": {
+      "title": "SystemMeta",
+      "description": "Internal metadata such as demo seed sentinel.",
+      "type": "object",
+      "properties": {
+        "seeded": { "type": "boolean" },
+        "seededAt": { "type": "string", "format": "date-time" },
+        "seededBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["seeded", "seededAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles with role-based access."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/RoleGrant" },
+      "description": "Authorized system administrators."
+    },
+    "/staff/{userId}": {
+      "schema": { "$ref": "#/entities/RoleGrant" },
+      "description": "Authorized queue management staff accounts."
+    },
+    "/centres/{centreId}": {
+      "schema": { "$ref": "#/entities/ServiceCentre" },
+      "description": "Service centre locations and configuration."
+    },
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/Service" },
+      "description": "Service departments available at centres."
+    },
+    "/counters/{serviceId}": {
+      "schema": { "$ref": "#/entities/QueueCounter" },
+      "description": "Atomic sequence counters for duplicate-free token generation."
+    },
+    "/queueBoard/{tokenId}": {
+      "schema": { "$ref": "#/entities/QueueBoardItem" },
+      "description": "PII-free real-time queue board synced for live tracking and lobby display."
+    },
+    "/tokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/Token" },
+      "description": "Private visitor token records."
+    },
+    "/appointments/{appointmentId}": {
+      "schema": { "$ref": "#/entities/Appointment" },
+      "description": "Private scheduled appointment records."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Private per-user in-app notifications."
+    },
+    "/dailyStats/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyStat" },
+      "description": "Daily operational analytics summaries."
+    },
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/SystemMeta" },
+      "description": "Demo initialization sentinel and system metadata."
+    }
+  }
+}

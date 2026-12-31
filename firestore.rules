@@ -1,0 +1,513 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Hardened Global Primitives ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'mahalakshmimtt@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isStaff() {
+      return isVerified() && (
+        isAdmin() ||
+        exists(/databases/$(database)/documents/staff/$(request.auth.uid))
+      );
+    }
+
+    function isOptString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptNumber(data, field, minVal, maxVal) {
+      return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptTimestamp(data, field) {
+      return !(field in data) || data[field] is timestamp;
+    }
+
+    function isDateKey(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidStatus(s) {
+      return s in ['waiting', 'serving', 'paused', 'skipped', 'completed', 'cancelled'];
+    }
+
+    function isValidApptStatus(s) {
+      return s in ['confirmed', 'checked-in', 'completed', 'cancelled', 'no-show'];
+    }
+
+    // ---- Validation Blueprints (called on both create and update) ----
+    function isValidUserProfile(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        isOptString(data, 'phone', 32) &&
+        data.role in ['visitor', 'staff', 'admin'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRoleGrant(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        isOptString(data, 'name', 100) &&
+        data.grantedAt is timestamp;
+    }
+
+    function isValidCentre(data) {
+      return data.centreId is string && isValidId(data.centreId) &&
+        data.centreName is string && data.centreName.size() >= 2 && data.centreName.size() <= 120 &&
+        data.address is string && data.address.size() >= 4 && data.address.size() <= 240 &&
+        isOptString(data, 'city', 80) &&
+        isOptString(data, 'phone', 32) &&
+        data.operatingHours is string && data.operatingHours.size() >= 2 && data.operatingHours.size() <= 120 &&
+        data.slotDurationMin is int && data.slotDurationMin >= 5 && data.slotDurationMin <= 120 &&
+        data.slotCapacity is int && data.slotCapacity >= 1 && data.slotCapacity <= 50 &&
+        data.availableServices is list && data.availableServices.size() <= 10 &&
+        (data.availableServices.size() == 0 || data.availableServices[0] is string) &&
+        data.isActive is bool &&
+        isOptTimestamp(data, 'createdAt') &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidService(data) {
+      return data.serviceId is string && isValidId(data.serviceId) &&
+        data.centreId is string && isValidId(data.centreId) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        isOptString(data, 'description', 300) &&
+        data.prefix is string && data.prefix.size() >= 1 && data.prefix.size() <= 4 && data.prefix.matches('^[A-Z]+$') &&
+        data.avgDurationMin is number && data.avgDurationMin >= 1 && data.avgDurationMin <= 180 &&
+        data.counters is int && data.counters >= 1 && data.counters <= 50 &&
+        data.isActive is bool &&
+        data.slotStartHour is int && data.slotStartHour >= 0 && data.slotStartHour <= 23 &&
+        data.slotEndHour is int && data.slotEndHour >= 1 && data.slotEndHour <= 24 &&
+        data.slotIntervalMin is int && data.slotIntervalMin >= 5 && data.slotIntervalMin <= 120 &&
+        isOptString(data, 'imageUrl', 300) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCounter(data) {
+      return data.serviceId is string && isValidId(data.serviceId) &&
+        data.centreId is string && isValidId(data.centreId) &&
+        data.prefix is string && data.prefix.size() >= 1 && data.prefix.size() <= 4 && data.prefix.matches('^[A-Z]+$') &&
+        isDateKey(data.dateKey) &&
+        data.lastNumber is int && data.lastNumber >= 0 && data.lastNumber <= 99999 &&
+        isOptString(data, 'currentServingNumber', 16) &&
+        isOptString(data, 'currentServingTokenId', 128) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidQueueBoardItem(data) {
+      return data.tokenId is string && isValidId(data.tokenId) &&
+        data.tokenNumber is string && data.tokenNumber.size() >= 2 && data.tokenNumber.size() <= 16 && data.tokenNumber.matches('^[A-Z]+[0-9]{3,5}$') &&
+        data.centreId is string && isValidId(data.centreId) &&
+        data.serviceId is string && isValidId(data.serviceId) &&
+        data.serviceName is string && data.serviceName.size() >= 1 && data.serviceName.size() <= 100 &&
+        data.prefix is string && data.prefix.size() >= 1 && data.prefix.size() <= 4 && data.prefix.matches('^[A-Z]+$') &&
+        data.seqNumber is int && data.seqNumber >= 1 && data.seqNumber <= 99999 &&
+        isDateKey(data.dateKey) &&
+        isValidStatus(data.status) &&
+        data.type in ['walk-in', 'appointment'] &&
+        isOptString(data, 'appointmentTime', 32) &&
+        isOptNumber(data, 'counterNumber', 1, 50) &&
+        isOptNumber(data, 'serviceDurationMinutes', 0, 600) &&
+        data.isDemo is bool &&
+        data.createdAt is timestamp &&
+        isOptTimestamp(data, 'calledAt') &&
+        isOptTimestamp(data, 'completedAt') &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidToken(data) {
+      return data.tokenId is string && isValidId(data.tokenId) &&
+        data.tokenNumber is string && data.tokenNumber.size() >= 2 && data.tokenNumber.size() <= 16 && data.tokenNumber.matches('^[A-Z]+[0-9]{3,5}$') &&
+        data.visitorId is string && isValidId(data.visitorId) &&
+        data.visitorName is string && data.visitorName.size() >= 1 && data.visitorName.size() <= 100 &&
+        data.centreId is string && isValidId(data.centreId) &&
+        data.serviceId is string && isValidId(data.serviceId) &&
+        data.serviceName is string && data.serviceName.size() >= 1 && data.serviceName.size() <= 100 &&
+        data.prefix is string && data.prefix.size() >= 1 && data.prefix.size() <= 4 && data.prefix.matches('^[A-Z]+$') &&
+        data.seqNumber is int && data.seqNumber >= 1 && data.seqNumber <= 99999 &&
+        isDateKey(data.dateKey) &&
+        data.type in ['walk-in', 'appointment'] &&
+        isOptString(data, 'appointmentDate', 16) &&
+        isOptString(data, 'appointmentTime', 32) &&
+        isValidStatus(data.status) &&
+        data.queuePosition is int && data.queuePosition >= 0 && data.queuePosition <= 9999 &&
+        isOptNumber(data, 'counterNumber', 1, 50) &&
+        isOptNumber(data, 'serviceDurationMinutes', 0, 600) &&
+        isOptString(data, 'notes', 300) &&
+        data.isDemo is bool &&
+        data.createdAt is timestamp &&
+        isOptTimestamp(data, 'calledAt') &&
+        isOptTimestamp(data, 'completedAt') &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAppointment(data) {
+      return data.appointmentId is string && isValidId(data.appointmentId) &&
+        data.visitorId is string && isValidId(data.visitorId) &&
+        data.visitorName is string && data.visitorName.size() >= 1 && data.visitorName.size() <= 100 &&
+        data.centreId is string && isValidId(data.centreId) &&
+        data.serviceId is string && isValidId(data.serviceId) &&
+        data.serviceName is string && data.serviceName.size() >= 1 && data.serviceName.size() <= 100 &&
+        isDateKey(data.appointmentDate) &&
+        data.appointmentTime is string && data.appointmentTime.size() >= 3 && data.appointmentTime.size() <= 32 &&
+        data.slotKey is string && data.slotKey.size() >= 3 && data.slotKey.size() <= 128 && data.slotKey.matches('^[a-zA-Z0-9_\\-:]+$') &&
+        isOptString(data, 'tokenId', 128) &&
+        isOptString(data, 'tokenNumber', 16) &&
+        isOptString(data, 'notes', 300) &&
+        isValidApptStatus(data.status) &&
+        data.isDemo is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.notificationId is string && isValidId(data.notificationId) &&
+        data.userId is string && isValidId(data.userId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 400 &&
+        data.type in ['token_generated', 'appointment_confirmed', 'turn_approaching', 'token_called', 'token_cancelled', 'info'] &&
+        isOptString(data, 'tokenNumber', 16) &&
+        data.isRead is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidDailyStat(data) {
+      return isDateKey(data.dateKey) &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 24 &&
+        data.totalVisitors is int && data.totalVisitors >= 0 && data.totalVisitors <= 100000 &&
+        data.totalAppointments is int && data.totalAppointments >= 0 && data.totalAppointments <= 100000 &&
+        data.completedTokens is int && data.completedTokens >= 0 && data.completedTokens <= 100000 &&
+        data.cancelledAppointments is int && data.cancelledAppointments >= 0 && data.cancelledAppointments <= 100000 &&
+        data.noShows is int && data.noShows >= 0 && data.noShows <= 100000 &&
+        data.avgWaitMin is number && data.avgWaitMin >= 0 && data.avgWaitMin <= 600 &&
+        data.avgServiceMin is number && data.avgServiceMin >= 0 && data.avgServiceMin <= 600 &&
+        data.hourlyCounts is list && data.hourlyCounts.size() <= 24 &&
+        (data.hourlyCounts.size() == 0 || data.hourlyCounts[0] is int) &&
+        data.isDemo is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMeta(data) {
+      return data.seeded is bool &&
+        data.seededAt is timestamp &&
+        isOptString(data, 'seededBy', 128);
+    }
+
+    // ---- Users (PII-isolated) ----
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isStaff());
+      allow list: if isStaff();
+      allow create: if isVerified() && isValidId(userId) && isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().keys().hasAll(['userId', 'name', 'email', 'role', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'name', 'email', 'phone', 'role', 'createdAt', 'updatedAt']) &&
+        incoming().userId == userId &&
+        incoming().email == request.auth.token.email &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().role == 'visitor' || isAdmin() || isStaff());
+      allow update: if isVerified() && isValidId(userId) && isValidUserProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isOwner(userId) && incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // ---- Trusted Role Grants ----
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(userId) && isValidRoleGrant(incoming()) &&
+        incoming().keys().hasAll(['userId', 'email', 'grantedAt']) &&
+        incoming().keys().hasOnly(['userId', 'email', 'name', 'grantedAt']) &&
+        incoming().userId == userId &&
+        incoming().grantedAt == request.time;
+      allow update: if isAdmin() && isValidId(userId) && isValidRoleGrant(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'name', 'grantedAt']);
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /staff/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(userId) && isValidRoleGrant(incoming()) &&
+        incoming().keys().hasAll(['userId', 'email', 'grantedAt']) &&
+        incoming().keys().hasOnly(['userId', 'email', 'name', 'grantedAt']) &&
+        incoming().userId == userId &&
+        incoming().grantedAt == request.time;
+      allow update: if isAdmin() && isValidId(userId) && isValidRoleGrant(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'name', 'grantedAt']);
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // ---- Public Service Centres & Departments ----
+    match /centres/{centreId} {
+      allow get: if isValidId(centreId);
+      allow list: if resource.data.isActive == true || isStaff();
+      allow create: if isAdmin() && isValidId(centreId) && isValidCentre(incoming()) &&
+        incoming().keys().hasAll(['centreId', 'centreName', 'address', 'operatingHours', 'slotDurationMin', 'slotCapacity', 'availableServices', 'isActive', 'updatedAt']) &&
+        incoming().keys().hasOnly(['centreId', 'centreName', 'address', 'city', 'phone', 'operatingHours', 'slotDurationMin', 'slotCapacity', 'availableServices', 'isActive', 'createdAt', 'updatedAt']) &&
+        incoming().centreId == centreId &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(centreId) && isValidCentre(incoming()) &&
+        incoming().centreId == existing().centreId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['centreName', 'address', 'city', 'phone', 'operatingHours', 'slotDurationMin', 'slotCapacity', 'availableServices', 'isActive', 'updatedAt']);
+      allow delete: if isValidId(centreId) && isAdmin();
+    }
+
+    match /services/{serviceId} {
+      allow get: if isValidId(serviceId);
+      allow list: if resource.data.isActive == true || isStaff();
+      allow create: if isAdmin() && isValidId(serviceId) && isValidService(incoming()) &&
+        incoming().keys().hasAll(['serviceId', 'centreId', 'name', 'prefix', 'avgDurationMin', 'counters', 'isActive', 'slotStartHour', 'slotEndHour', 'slotIntervalMin', 'updatedAt']) &&
+        incoming().keys().hasOnly(['serviceId', 'centreId', 'name', 'description', 'prefix', 'avgDurationMin', 'counters', 'isActive', 'slotStartHour', 'slotEndHour', 'slotIntervalMin', 'imageUrl', 'updatedAt']) &&
+        incoming().serviceId == serviceId &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/centres/$(incoming().centreId));
+      allow update: if isAdmin() && isValidId(serviceId) && isValidService(incoming()) &&
+        incoming().serviceId == existing().serviceId &&
+        incoming().centreId == existing().centreId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'prefix', 'avgDurationMin', 'counters', 'isActive', 'slotStartHour', 'slotEndHour', 'slotIntervalMin', 'imageUrl', 'updatedAt']);
+      allow delete: if isValidId(serviceId) && isAdmin();
+    }
+
+    // ---- Atomic Queue Counters ----
+    match /counters/{serviceId} {
+      allow get: if isValidId(serviceId);
+      allow list: if isSignedIn() && resource.data.lastNumber >= 0;
+      allow create: if isStaff() && isValidId(serviceId) && isValidCounter(incoming()) &&
+        incoming().keys().hasAll(['serviceId', 'centreId', 'prefix', 'dateKey', 'lastNumber', 'updatedAt']) &&
+        incoming().keys().hasOnly(['serviceId', 'centreId', 'prefix', 'dateKey', 'lastNumber', 'currentServingNumber', 'currentServingTokenId', 'updatedAt']) &&
+        incoming().serviceId == serviceId &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(serviceId) && isValidCounter(incoming()) &&
+        incoming().serviceId == existing().serviceId &&
+        incoming().centreId == existing().centreId &&
+        incoming().prefix == existing().prefix &&
+        incoming().updatedAt == request.time && (
+          (isStaff() && incoming().diff(existing()).affectedKeys().hasOnly(['dateKey', 'lastNumber', 'currentServingNumber', 'currentServingTokenId', 'updatedAt'])) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['dateKey', 'lastNumber', 'updatedAt']) && (
+            (incoming().dateKey == existing().dateKey && incoming().lastNumber == existing().lastNumber + 1) ||
+            (incoming().dateKey > existing().dateKey && incoming().lastNumber == 1)
+          ))
+        );
+      allow delete: if isValidId(serviceId) && isAdmin();
+    }
+
+    // ---- PII-Free Public Live Queue Board ----
+    match /queueBoard/{tokenId} {
+      allow get: if isValidId(tokenId);
+      allow list: if resource.data.dateKey is string;
+      allow create: if isVerified() && isValidId(tokenId) && isValidQueueBoardItem(incoming()) &&
+        incoming().keys().hasAll(['tokenId', 'tokenNumber', 'centreId', 'serviceId', 'serviceName', 'prefix', 'seqNumber', 'dateKey', 'status', 'type', 'isDemo', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['tokenId', 'tokenNumber', 'centreId', 'serviceId', 'serviceName', 'prefix', 'seqNumber', 'dateKey', 'status', 'type', 'appointmentTime', 'counterNumber', 'serviceDurationMinutes', 'isDemo', 'createdAt', 'calledAt', 'completedAt', 'updatedAt']) &&
+        incoming().tokenId == tokenId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isStaff() || (
+            incoming().status == 'waiting' &&
+            incoming().isDemo == false &&
+            !('counterNumber' in incoming()) &&
+            !('serviceDurationMinutes' in incoming()) &&
+            existsAfter(/databases/$(database)/documents/tokens/$(tokenId)) &&
+            getAfter(/databases/$(database)/documents/tokens/$(tokenId)).data.visitorId == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/counters/$(incoming().serviceId)).data.lastNumber == incoming().seqNumber &&
+            getAfter(/databases/$(database)/documents/counters/$(incoming().serviceId)).data.dateKey == incoming().dateKey
+          )
+        );
+      allow update: if isVerified() && isValidId(tokenId) && isValidQueueBoardItem(incoming()) &&
+        incoming().tokenId == existing().tokenId &&
+        incoming().tokenNumber == existing().tokenNumber &&
+        incoming().seqNumber == existing().seqNumber &&
+        incoming().serviceId == existing().serviceId &&
+        incoming().centreId == existing().centreId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (isStaff() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'counterNumber', 'serviceDurationMinutes', 'calledAt', 'completedAt', 'updatedAt'])) ||
+          (existing().status in ['waiting', 'paused'] &&
+            incoming().status == 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+            exists(/databases/$(database)/documents/tokens/$(tokenId)) &&
+            get(/databases/$(database)/documents/tokens/$(tokenId)).data.visitorId == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/tokens/$(tokenId)).data.status == 'cancelled')
+        );
+      allow delete: if isValidId(tokenId) && isAdmin();
+    }
+
+    // ---- Private Visitor Tokens ----
+    match /tokens/{tokenId} {
+      allow get: if isValidId(tokenId) && isSignedIn() && (existing().visitorId == request.auth.uid || isStaff());
+      allow list: if isSignedIn() && (resource.data.visitorId == request.auth.uid || isStaff());
+      allow create: if isVerified() && isValidId(tokenId) && isValidToken(incoming()) &&
+        incoming().keys().hasAll(['tokenId', 'tokenNumber', 'visitorId', 'visitorName', 'centreId', 'serviceId', 'serviceName', 'prefix', 'seqNumber', 'dateKey', 'type', 'status', 'queuePosition', 'isDemo', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['tokenId', 'tokenNumber', 'visitorId', 'visitorName', 'centreId', 'serviceId', 'serviceName', 'prefix', 'seqNumber', 'dateKey', 'type', 'appointmentDate', 'appointmentTime', 'status', 'queuePosition', 'counterNumber', 'serviceDurationMinutes', 'notes', 'isDemo', 'createdAt', 'calledAt', 'completedAt', 'updatedAt']) &&
+        incoming().tokenId == tokenId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/services/$(incoming().serviceId)) && (
+          isStaff() || (
+            incoming().visitorId == request.auth.uid &&
+            incoming().status == 'waiting' &&
+            incoming().isDemo == false &&
+            existsAfter(/databases/$(database)/documents/queueBoard/$(tokenId)) &&
+            getAfter(/databases/$(database)/documents/counters/$(incoming().serviceId)).data.lastNumber == incoming().seqNumber &&
+            getAfter(/databases/$(database)/documents/counters/$(incoming().serviceId)).data.dateKey == incoming().dateKey
+          )
+        );
+      allow update: if isVerified() && isValidId(tokenId) && isValidToken(incoming()) &&
+        incoming().tokenId == existing().tokenId &&
+        incoming().tokenNumber == existing().tokenNumber &&
+        incoming().visitorId == existing().visitorId &&
+        incoming().seqNumber == existing().seqNumber &&
+        incoming().serviceId == existing().serviceId &&
+        incoming().centreId == existing().centreId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isStaff() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'queuePosition', 'counterNumber', 'serviceDurationMinutes', 'calledAt', 'completedAt', 'notes', 'updatedAt'])) ||
+          (isOwner(existing().visitorId) &&
+            existing().status in ['waiting', 'paused'] &&
+            incoming().status == 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+            getAfter(/databases/$(database)/documents/queueBoard/$(tokenId)).data.status == 'cancelled')
+        );
+      allow delete: if isValidId(tokenId) && isAdmin();
+    }
+
+    // ---- Private Appointments ----
+    match /appointments/{appointmentId} {
+      allow get: if isValidId(appointmentId) && isSignedIn() && (existing().visitorId == request.auth.uid || isStaff());
+      allow list: if isSignedIn() && (resource.data.visitorId == request.auth.uid || isStaff());
+      allow create: if isVerified() && isValidId(appointmentId) && isValidAppointment(incoming()) &&
+        incoming().keys().hasAll(['appointmentId', 'visitorId', 'visitorName', 'centreId', 'serviceId', 'serviceName', 'appointmentDate', 'appointmentTime', 'slotKey', 'status', 'isDemo', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['appointmentId', 'visitorId', 'visitorName', 'centreId', 'serviceId', 'serviceName', 'appointmentDate', 'appointmentTime', 'slotKey', 'tokenId', 'tokenNumber', 'notes', 'status', 'isDemo', 'createdAt', 'updatedAt']) &&
+        incoming().appointmentId == appointmentId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/services/$(incoming().serviceId)) && (
+          isStaff() || (
+            incoming().visitorId == request.auth.uid &&
+            incoming().status == 'confirmed' &&
+            incoming().isDemo == false
+          )
+        );
+      allow update: if isVerified() && isValidId(appointmentId) && isValidAppointment(incoming()) &&
+        incoming().appointmentId == existing().appointmentId &&
+        incoming().visitorId == existing().visitorId &&
+        incoming().serviceId == existing().serviceId &&
+        incoming().centreId == existing().centreId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isStaff() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'tokenId', 'tokenNumber', 'notes', 'updatedAt'])) ||
+          (isOwner(existing().visitorId) &&
+            existing().status == 'confirmed' &&
+            incoming().status == 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+      allow delete: if isValidId(appointmentId) && isAdmin();
+    }
+
+    // ---- In-App Notifications ----
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn() && (existing().userId == request.auth.uid || isStaff());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isStaff());
+      allow create: if isVerified() && isValidId(notificationId) && isValidNotification(incoming()) &&
+        incoming().keys().hasAll(['notificationId', 'userId', 'title', 'message', 'type', 'isRead', 'createdAt']) &&
+        incoming().keys().hasOnly(['notificationId', 'userId', 'title', 'message', 'type', 'tokenNumber', 'isRead', 'createdAt']) &&
+        incoming().notificationId == notificationId &&
+        incoming().createdAt == request.time &&
+        incoming().isRead == false && (
+          isStaff() || incoming().userId == request.auth.uid
+        );
+      allow update: if isVerified() && isValidId(notificationId) && isValidNotification(incoming()) &&
+        incoming().notificationId == existing().notificationId &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (isOwner(existing().userId) && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']))
+        );
+      allow delete: if isValidId(notificationId) && (isOwner(existing().userId) || isAdmin());
+    }
+
+    // ---- Historical & Daily Analytics ----
+    match /dailyStats/{dateKey} {
+      allow get: if isDateKey(dateKey) && isStaff();
+      allow list: if isStaff();
+      allow create: if isStaff() && isDateKey(dateKey) && isValidDailyStat(incoming()) &&
+        incoming().keys().hasAll(['dateKey', 'label', 'totalVisitors', 'totalAppointments', 'completedTokens', 'cancelledAppointments', 'noShows', 'avgWaitMin', 'avgServiceMin', 'hourlyCounts', 'isDemo', 'updatedAt']) &&
+        incoming().keys().hasOnly(['dateKey', 'label', 'totalVisitors', 'totalAppointments', 'completedTokens', 'cancelledAppointments', 'noShows', 'avgWaitMin', 'avgServiceMin', 'hourlyCounts', 'isDemo', 'updatedAt']) &&
+        incoming().dateKey == dateKey &&
+        incoming().updatedAt == request.time;
+      allow update: if isStaff() && isDateKey(dateKey) && isValidDailyStat(incoming()) &&
+        incoming().dateKey == existing().dateKey &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['label', 'totalVisitors', 'totalAppointments', 'completedTokens', 'cancelledAppointments', 'noShows', 'avgWaitMin', 'avgServiceMin', 'hourlyCounts', 'isDemo', 'updatedAt']);
+      allow delete: if isDateKey(dateKey) && isAdmin();
+    }
+
+    // ---- System Meta & Demo Sentinel ----
+    match /meta/{docId} {
+      allow get: if isValidId(docId) && isSignedIn();
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(docId) && isValidMeta(incoming()) &&
+        incoming().keys().hasAll(['seeded', 'seededAt']) &&
+        incoming().keys().hasOnly(['seeded', 'seededAt', 'seededBy']) &&
+        incoming().seededAt == request.time;
+      allow update: if isAdmin() && isValidId(docId) && isValidMeta(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['seeded', 'seededAt', 'seededBy']) &&
+        incoming().seededAt == request.time;
+      allow delete: if isValidId(docId) && isAdmin();
+    }
+
+    // ---- Connectivity Test Document ----
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+    }
+  }
+}
